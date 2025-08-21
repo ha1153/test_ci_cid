@@ -1,0 +1,50 @@
+
+name: Deploy to Elastic Beanstalk
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set version label
+        id: vars
+        run: echo "LABEL=${GITHUB_SHA::7}-$(date +%Y%m%d%H%M%S)" >> $GITHUB_OUTPUT
+
+      - name: Zip source bundle
+        run: |
+          mkdir -p bundle
+          zip -r bundle/source.zip . -x "*.git*"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Create S3 bucket (if needed)
+        run: |
+          BUCKET="elasticbeanstalk-${{ secrets.AWS_REGION }}-${{ github.run_id }}"
+          aws s3 mb "s3://$BUCKET" || true
+          echo "BUCKET=$BUCKET" >> $GITHUB_ENV
+
+      - name: Upload bundle to S3
+        run: |
+          KEY="source-${{ steps.vars.outputs.LABEL }}.zip"
+          aws s3 cp bundle/source.zip "s3://${{ env.BUCKET }}/${KEY}"
+          echo "KEY=$KEY" >> $GITHUB_ENV
+
+      - name: Create EB Application Version
+        run: |
+          aws elasticbeanstalk create-application-version             --application-name "${{ secrets.EB_APP_NAME }}"             --version-label "${{ steps.vars.outputs.LABEL }}"             --source-bundle S3Bucket="${{ env.BUCKET }}",S3Key="${{ env.KEY }}"             --auto-create-application
+
+      - name: Update EB Environment
+        run: |
+          aws elasticbeanstalk update-environment             --environment-name "${{ secrets.EB_ENV_NAME }}"             --version-label "${{ steps.vars.outputs.LABEL }}"

@@ -1,0 +1,7 @@
+
+#!/bin/bash
+set -e
+cd /var/app/current
+echo "[postdeploy] migrate & collectstatic"
+python3 manage.py migrate --noinput
+python3 manage.py collectstatic --noinput
